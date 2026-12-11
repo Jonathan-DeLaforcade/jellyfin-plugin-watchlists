@@ -484,6 +484,12 @@
                 var el = root.querySelector('.wl-item[data-entry="' + norm(a.entryId) + '"] .wl-status');
                 var it = (state.current.items || []).filter(function (i) { return norm(i.entryId) === norm(a.entryId); })[0];
                 if (el && it) el.innerHTML = statusHtml(it);
+                // Titre parti du serveur sans affiche mémorisée : affiche TMDB retrouvée via Jellyseerr.
+                var tp = it && !it.posterPath && tmdbImg(a.posterPath, 342);
+                if (el && tp) {
+                    it.posterPath = a.posterPath;
+                    el.parentNode.insertBefore(h('<img loading="lazy" alt="" src="' + esc(tp) + '" onerror="this.remove()" style="position:relative">'), el);
+                }
             });
         }).catch(function () { /* Jellyseerr injoignable : on garde « Pas sur le serveur » */ });
     }
@@ -494,7 +500,9 @@
         var info = statusInfo[a ? a.status : it.status] || statusInfo.NotOnServer;
         var html = '<span class="wl-badge ' + info.cls + '">' + esc(info.label) + '</span>';
         if (a && a.canRequest && it.tmdbId) {
-            html += '<button class="wl-btn primary" data-act="request" data-entry="' + esc(norm(it.entryId)) + '"><span class="material-icons">download</span>Demander</button>';
+            html += '<button class="wl-btn primary" data-act="request" data-entry="' + esc(norm(it.entryId)) + '"'
+                + (it.type === 'Series' ? ' title="Demande la saison 1 ; les suivantes se demandent dans Jellyseerr"' : '')
+                + '><span class="material-icons">download</span>' + (it.type === 'Series' ? 'Demander S1' : 'Demander') + '</button>';
         }
         return html;
     }

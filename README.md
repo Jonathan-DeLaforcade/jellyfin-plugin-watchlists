@@ -1,4 +1,4 @@
-# Jellyfin Watchlists (1.12.0.0)
+# Jellyfin Watchlists (1.13.0.0)
 
 > **À propos de ce projet**
 >
@@ -13,7 +13,7 @@ Plugin Jellyfin **12.x** (.NET 10, ABI 12.0.0.0) : watchlists par utilisateur, p
 ## Installation
 
 1. Prérequis : **File Transformation** et **Plugin Pages** (disponibles dans le catalogue de plugins Jellyfin). Sans Plugin Pages, il n'y a pas d'entrée de menu ; sans File Transformation, pas de bouton d'en-tête. L'API fonctionne dans tous les cas.
-2. Supprimer l'éventuel dossier d'une version précédente, puis copier `dist/Watchlists_1.12.0.0/` (DLL + `meta.json`) dans `<config>/plugins/` du serveur. Sur Unraid / Docker : `/config/plugins/Watchlists_1.12.0.0/`.
+2. Supprimer l'éventuel dossier d'une version précédente, puis copier `dist/Watchlists_1.13.0.0/` (DLL + `meta.json`) dans `<config>/plugins/` du serveur. Sur Unraid / Docker : `/config/plugins/Watchlists_1.13.0.0/`.
 3. Redémarrer Jellyfin.
 4. Recharger le client web (Ctrl+F5) : une icône **Watchlists** apparaît dans l'en-tête, avant le bouton cast, avec une pastille rouge si des invitations sont en attente. L'entrée reste aussi dans le menu latéral, section *Plugin Settings*.
 
@@ -52,9 +52,10 @@ Membres Jellyfin utilisés (signatures vérifiées dans les sources v12.0 / v12.
 ## Titres absents du serveur, Jellyseerr et Maintainerr
 
 - **Identité d'un titre** : chaque entrée garde ses ids TMDB / IMDb / TVDB en plus du dernier ItemId connu. Si le fichier est supprimé (Maintainerr), l'entrée **reste dans la watchlist**, affichée « Pas sur le serveur ». S'il est re-téléchargé, Jellyfin lui donne un nouvel ItemId : le plugin le retrouve par id TMDB / IMDb / TVDB. Les entrées créées avant la 1.2 récupèrent leurs ids à la première synchro, tant que le titre est encore sur le serveur.
+- **Affiche d'un titre parti** : un titre ajouté depuis la bibliothèque n'a pas d'affiche TMDB (on affiche celle de Jellyfin). Quand il quitte le serveur, son affiche TMDB est retrouvée via Jellyseerr à l'ouverture de la liste, puis mémorisée dans toutes les entrées de ce titre (cartes des listes comprises). Nécessite Jellyseerr et un id TMDB.
 - **Recherche** : la barre d'ajout cherche sur le serveur et, si Jellyseerr est configuré, sur TMDB via Jellyseerr. Un titre déjà sur le serveur n'apparaît qu'une fois.
 - **Statut** d'un titre absent (chargé après l'affichage) : *Pas sur le serveur*, *Demandé* (en attente de validation), *Téléchargement en cours*, *Bloqué dans Jellyseerr*, ou *Jellyseerr pas à jour* (Jellyseerr croit encore le titre disponible : il ne peut pas être redemandé tant que Jellyseerr n'a pas resynchronisé).
-- **Demander** : la demande est faite **au nom de l'utilisateur** (header `X-API-User`, compte Jellyseerr lié à son id Jellyfin) : ses droits, quotas et l'auto-validation Jellyseerr s'appliquent. Série : toutes les saisons. Un utilisateur absent de Jellyseerr reçoit un message clair (403).
+- **Demander** : la demande est faite **au nom de l'utilisateur** (header `X-API-User`, compte Jellyseerr lié à son id Jellyfin) : ses droits, quotas et l'auto-validation Jellyseerr s'appliquent. Série : **saison 1 seulement** (bouton « Demander S1 » ; la première saison numérotée si la série n'a pas de saison 1) ; les saisons suivantes se demandent dans Jellyseerr si la série plaît. Un utilisateur absent de Jellyseerr reçoit un message clair (403).
 - **Tag Maintainerr** (`watchlist` par défaut) : présent sur un titre **si et seulement si** il est sur le serveur **et** dans au moins une watchlist (privée, publique ou commune). Synchro 15 s après une modification (au plus 2 min), après les changements de bibliothèque (ajout, re-scan, actualisation des métadonnées qui effacerait le tag), au démarrage, toutes les 6 h et à la demande (tâche planifiée « Synchroniser les tags Watchlists » ou bouton dans la configuration). Le plugin ne supprime jamais de média.
   - Le tag est retiré de tout titre qui n'est dans aucune watchlist : ne pas l'utiliser pour autre chose. Après un renommage, l'ancien tag est retiré.
   - Si l'écriture des NFO est activée, le tag est aussi écrit dans le `.nfo`.

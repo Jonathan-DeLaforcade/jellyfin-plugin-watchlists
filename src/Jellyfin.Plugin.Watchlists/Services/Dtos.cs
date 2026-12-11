@@ -332,6 +332,9 @@ namespace Jellyfin.Plugin.Watchlists.Services
         public AvailabilityStatus Status { get; set; }
 
         public bool CanRequest { get; set; }
+
+        /// <summary>Affiche TMDB trouvée pour un titre qui n'en avait pas (parti du serveur), sinon null.</summary>
+        public string? PosterPath { get; set; }
     }
 
     public class SearchResultDto

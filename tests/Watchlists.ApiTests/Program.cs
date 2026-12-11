@@ -60,6 +60,8 @@ app.UseAuthorization();
 app.MapControllers();
 // Tests UI : marque un titre comme vu par un utilisateur (données de lecture de Jellyfin).
 app.MapPost("/Test/Played", (string user, string item) => { userData.Played.Add((Guid.Parse(user), Guid.Parse(item))); });
+// Tests UI : un titre quitte le serveur (suppression Maintainerr...).
+app.MapPost("/Test/Remove", (string item) => { lib.Remove(Guid.Parse(item)); app.Services.GetRequiredService<LibraryIndex>().Invalidate(); });
 await app.StartAsync();
 var baseUrl = app.Urls.First();
 
@@ -304,7 +306,7 @@ Check(r.Code == HttpStatusCode.OK && r.Json.GetProperty("status").GetString() ==
 Check(seerr.Requests.Count == 1 && seerr.Requests[0].AsUser == "7" && seerr.Requests[0].Body.Contains("\"mediaId\":693134"), "demande faite au nom de l'utilisateur Jellyseerr (X-API-User)");
 Check((await Call(A, "POST", "/Watchlists/Request", new { tmdbId = "693134", mediaType = "movie" })).Code == HttpStatusCode.Conflict, "deuxième demande : 409");
 r = await Call(A, "POST", "/Watchlists/Request", new { tmdbId = "1399", mediaType = "tv" });
-Check(r.Code == HttpStatusCode.OK && seerr.Requests[1].Body.Contains("\"seasons\":\"all\"") && seerr.Requests[1].Body.Contains("\"tvdbId\":121361"), "demande série : toutes les saisons + tvdbId");
+Check(r.Code == HttpStatusCode.OK && seerr.Requests[1].Body.Contains("\"seasons\":[1]") && seerr.Requests[1].Body.Contains("\"tvdbId\":121361"), "demande série : saison 1 seulement + tvdbId");
 Check((await Call(A, "POST", "/Watchlists/Request", new { tmdbId = "438631", mediaType = "movie" })).Code == HttpStatusCode.Conflict, "demande d'un titre déjà sur le serveur : 409");
 av = (await Call(A, "GET", $"/Watchlists/{wl}/Availability")).Json.EnumerateArray().ToList();
 Check(av.Any(a => a.GetProperty("status").GetString() == "Pending" && !a.GetProperty("canRequest").GetBoolean()), "disponibilité : Demandé après la demande");
@@ -335,6 +337,13 @@ idx.Invalidate();
 r = await Call(A, "GET", $"/Watchlists/{wl}");
 var duneEntry = r.Json.GetProperty("items").EnumerateArray().First(i => i.GetProperty("title").GetString() == "Dune");
 Check(!duneEntry.GetProperty("available").GetBoolean() && duneEntry.GetProperty("tmdbId").GetString() == "438631", "après suppression : titre conservé dans la watchlist, indisponible, id TMDB gardé");
+Check(duneEntry.GetProperty("posterPath").ValueKind == JsonValueKind.Null, "ajouté depuis la bibliothèque : pas encore d'affiche TMDB");
+var duneAv = (await Call(A, "GET", $"/Watchlists/{wl}/Availability")).Json.EnumerateArray()
+    .FirstOrDefault(a => a.GetProperty("entryId").GetString() == duneEntry.GetProperty("entryId").GetString());
+Check(duneAv.ValueKind == JsonValueKind.Object && duneAv.GetProperty("posterPath").GetString() == "/dune.jpg", "parti du serveur : affiche TMDB retrouvée via Jellyseerr");
+r = await Call(A, "GET", $"/Watchlists/{wl}");
+Check(r.Json.GetProperty("items").EnumerateArray().First(i => i.GetProperty("title").GetString() == "Dune").GetProperty("posterPath").GetString() == "/dune.jpg", "affiche TMDB mémorisée dans l'entrée");
+Check((await Call(A, "GET", $"/Watchlists/{wl}/Availability")).Json.EnumerateArray().All(a => a.GetProperty("posterPath").ValueKind == JsonValueKind.Null), "affiche déjà connue : pas renvoyée à nouveau");
 await tagSync.SyncAsync(CancellationToken.None);
 // Re-téléchargé : nouvel item, nouvel Id, même TMDB
 var dune2 = lib.Add(new Movie { Name = "Dune", ProductionYear = 2021, ProviderIds = { ["Tmdb"] = "438631" } });
@@ -630,6 +639,7 @@ class FakeSeerr
             if (d is null) return Results.Json(new { message = "Unable to retrieve series." }, statusCode: 404);
             d["mediaInfo"] = MediaInfo("tv", id);
             d["externalIds"] = new { tvdbId = d["tvdb"] };
+            d["seasons"] = new[] { new { seasonNumber = 0 }, new { seasonNumber = 1 }, new { seasonNumber = 2 } };
             return Results.Json(d);
         });
         app.MapGet("/api/v1/user", (int take, int skip) => Results.Json(new

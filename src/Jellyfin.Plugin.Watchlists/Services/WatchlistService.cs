@@ -681,7 +681,7 @@ namespace Jellyfin.Plugin.Watchlists.Services
 
                 return VisibleItems(w, user)
                     .Where(x => x.Item is null)
-                    .Select(x => (x.Entry.EntryId, x.Entry.Type, x.Entry.TmdbId))
+                    .Select(x => (x.Entry.EntryId, x.Entry.Type, x.Entry.TmdbId, NeedsPoster: string.IsNullOrEmpty(x.Entry.PosterPath)))
                     .ToList();
             });
 
@@ -707,6 +707,10 @@ namespace Jellyfin.Plugin.Watchlists.Services
                     var media = await _seerr.GetMediaAsync(SeerrClient.ToMediaType(a.Type), a.TmdbId, ct).ConfigureAwait(false);
                     dto.Status = FromSeerr(media.Status);
                     dto.CanRequest = CanRequest(media.Status);
+                    if (a.NeedsPoster && !string.IsNullOrEmpty(media.PosterPath))
+                    {
+                        dto.PosterPath = media.PosterPath;
+                    }
                 }
                 catch (SeerrException)
                 {
@@ -720,7 +724,43 @@ namespace Jellyfin.Plugin.Watchlists.Services
                 return dto;
             }).ToList();
             result.AddRange(await Task.WhenAll(tasks).ConfigureAwait(false));
+            SavePosters(result);
             return result;
+        }
+
+        /// <summary>
+        /// Mémorise l'affiche TMDB des titres qui ont quitté le serveur (ajoutés depuis la bibliothèque, ils n'en
+        /// avaient pas) : dans toutes les entrées du même titre, pour les cartes des listes et les visites suivantes.
+        /// </summary>
+        private void SavePosters(List<AvailabilityDto> fetched)
+        {
+            var byEntry = fetched.Where(d => !string.IsNullOrEmpty(d.PosterPath)).ToDictionary(d => d.EntryId, d => d.PosterPath!);
+            if (byEntry.Count == 0)
+            {
+                return;
+            }
+
+            _store.Write(root =>
+            {
+                var posters = new Dictionary<(string, string), string>();
+                foreach (var e in root.Watchlists.SelectMany(w => w.Items))
+                {
+                    if (byEntry.TryGetValue(e.EntryId, out var path) && !string.IsNullOrEmpty(e.TmdbId))
+                    {
+                        posters[(e.Type, e.TmdbId)] = path;
+                    }
+                }
+
+                foreach (var e in root.Watchlists.SelectMany(w => w.Items))
+                {
+                    if (string.IsNullOrEmpty(e.PosterPath) && !string.IsNullOrEmpty(e.TmdbId) && posters.TryGetValue((e.Type, e.TmdbId), out var path))
+                    {
+                        e.PosterPath = path;
+                    }
+                }
+
+                return true;
+            });
         }
 
         /// <summary>Demande dans Jellyseerr, au nom du compte Jellyseerr lié à l'utilisateur Jellyfin.</summary>
@@ -751,7 +791,7 @@ namespace Jellyfin.Plugin.Watchlists.Services
                     throw new WatchlistException(409, "Ce titre est déjà demandé ou disponible dans Jellyseerr.");
                 }
 
-                await _seerr.RequestAsync(seerrUser, mediaType, tmdbId, media.TvdbId, ct).ConfigureAwait(false);
+                await _seerr.RequestAsync(seerrUser, mediaType, tmdbId, media.TvdbId, media.FirstSeason, ct).ConfigureAwait(false);
                 var after = await _seerr.GetMediaAsync(mediaType, tmdbId, ct, bypassCache: true).ConfigureAwait(false);
                 return new AvailabilityDto
                 {

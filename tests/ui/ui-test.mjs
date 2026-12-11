@@ -672,6 +672,18 @@ try {
         check(z.errors.length === 0, 'vus / tirage : aucune erreur JS : ' + z.errors.join(' | '));
     }
 
+    // ---------------- titre parti du serveur : affiche TMDB retrouvée via Jellyseerr (doit rester en dernier : retire Dune)
+    {
+        const dune = info.items.find(i => i.Name === 'Dune');
+        await fetch(info.baseUrl + '/Test/Remove?item=' + dune.Id, { method: 'POST' });
+        const z = await openPage(U.alice);
+        z.click(await until(() => [...z.$$('.wl-card')].find(c => c.textContent.includes('Films à télécharger')), 'parti : carte de la liste'));
+        const goneEl = await until(() => [...z.$$('.wl-item.absent')].find(e => e.textContent.includes('Dune (2021)')), 'parti : Dune affiché comme absent');
+        await until(() => goneEl.querySelector('img')?.getAttribute('src') === 'https://image.tmdb.org/t/p/w342/dune.jpg', 'parti : affiche TMDB ajoutée après le chargement du statut');
+        check(goneEl.querySelectorAll('img').length === 1, 'parti : une seule affiche');
+        check(z.errors.length === 0, 'parti : aucune erreur JS : ' + z.errors.join(' | '));
+    }
+
     // ---------------- page de configuration admin
     {
         const fs = await import('node:fs');

@@ -46,6 +46,9 @@ namespace Jellyfin.Plugin.Watchlists.Services
 
         /// <summary>Null : Jellyseerr ne connaît pas encore ce titre (jamais demandé).</summary>
         public SeerrStatus? Status { get; set; }
+
+        /// <summary>Série : première saison « normale » (numéro &gt; 0, hors spéciaux), ou null si inconnue.</summary>
+        public int? FirstSeason { get; set; }
     }
 
     public class SeerrException : Exception
@@ -159,7 +162,8 @@ namespace Jellyfin.Plugin.Watchlists.Services
                 Overview = Str(r, "overview"),
                 ImdbId = Str(r, "imdbId") ?? (ext.ValueKind == JsonValueKind.Object ? Str(ext, "imdbId") : null),
                 TvdbId = ext.ValueKind == JsonValueKind.Object ? Num(ext, "tvdbId") : null,
-                Status = StatusOf(r)
+                Status = StatusOf(r),
+                FirstSeason = mediaType == "tv" ? FirstSeasonOf(r) : null
             };
             _mediaCache[cacheKey] = (DateTime.UtcNow, media);
             return media;
@@ -214,8 +218,11 @@ namespace Jellyfin.Plugin.Watchlists.Services
             }
         }
 
-        /// <summary>Crée une demande au nom de l'utilisateur Jellyseerr indiqué (série : toutes les saisons).</summary>
-        public async Task RequestAsync(int seerrUserId, string mediaType, string tmdbId, string? tvdbId, CancellationToken ct)
+        /// <summary>
+        /// Crée une demande au nom de l'utilisateur Jellyseerr indiqué. Série : seulement la première saison
+        /// (<paramref name="season"/>, 1 par défaut) ; les suivantes se demandent dans Jellyseerr si la série plaît.
+        /// </summary>
+        public async Task RequestAsync(int seerrUserId, string mediaType, string tmdbId, string? tvdbId, int? season, CancellationToken ct)
         {
             var body = new Dictionary<string, object>
             {
@@ -224,7 +231,7 @@ namespace Jellyfin.Plugin.Watchlists.Services
             };
             if (mediaType == "tv")
             {
-                body["seasons"] = "all";
+                body["seasons"] = new[] { season is > 0 ? season.Value : 1 };
                 if (long.TryParse(tvdbId, NumberStyles.None, CultureInfo.InvariantCulture, out var tvdb))
                 {
                     body["tvdbId"] = tvdb;
@@ -334,6 +341,26 @@ namespace Jellyfin.Plugin.Watchlists.Services
             }
 
             return null;
+        }
+
+        private static int? FirstSeasonOf(JsonElement r)
+        {
+            if (!r.TryGetProperty("seasons", out var seasons) || seasons.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            int? first = null;
+            foreach (var s in seasons.EnumerateArray())
+            {
+                if (s.ValueKind == JsonValueKind.Object && s.TryGetProperty("seasonNumber", out var n)
+                    && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var num) && num > 0 && (first is null || num < first))
+                {
+                    first = num;
+                }
+            }
+
+            return first;
         }
 
         private static string? Str(JsonElement e, string name)
